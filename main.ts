@@ -280,12 +280,12 @@ for (const item of items) {
   }
 }
 
-// Stage 2: Deep 6-view M2P (3M nodes/view) on cubes with bestLen >= 18
+// Stage 2: Deep 6-view M2P (1M nodes/view) on cubes with bestLen >= 18
 for (const item of items) {
   if (item.bestLen < 18) continue;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 3_000_000, 7000);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 1_000_000, 3000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
@@ -297,27 +297,32 @@ for (const item of items) {
 const hard = items.filter((it) => it.bestLen >= 18).sort((a, b) => b.bestLen - a.bestLen || a.id.localeCompare(b.id));
 const tmpC = new Cube();
 for (const item of hard) {
-  const target = item.bestLen - 1;
-  let improved = false;
-  for (let k = 1; k <= 4 && !improved; k++) {
-    const maxLen = target - k;
-    const maxD1 = maxLen - 5;
-    if (maxD1 < 0) continue;
-    for (const v of item.views) {
-      if (improved) break;
-      for (const q of Qs[k]!) {
-        const qc = q.cube;
-        for (let i = 0; i < 8; i++) { const f = v.c.cp[i]; tmpC.cp[i] = qc.cp[f]; tmpC.co[i] = (qc.co[f] + v.c.co[i]) % 3; }
-        for (let i = 0; i < 12; i++) { const f = v.c.ep[i]; tmpC.ep[i] = qc.ep[f]; tmpC.eo[i] = (qc.eo[f] + v.c.eo[i]) & 1; }
-        const res = solveBounded(tmpC, fstData, maxLen, maxD1);
-        if (res !== null) {
-          item.bestMoves = mapBack([...res, ...q.moves], v.rot, v.inv);
-          item.bestLen = item.bestMoves.length;
-          improved = true;
-          break;
+  let kStart = 1;
+  while (item.bestLen >= 18 && kStart <= 4) {
+    const target = item.bestLen - 1;
+    let improved = false;
+    for (let k = kStart; k <= 4 && !improved; k++) {
+      const maxLen = target - k;
+      const maxD1 = maxLen - 5;
+      if (maxD1 < 0) continue;
+      for (const v of item.views) {
+        if (improved) break;
+        for (const q of Qs[k]!) {
+          const qc = q.cube;
+          for (let i = 0; i < 8; i++) { const f = v.c.cp[i]; tmpC.cp[i] = qc.cp[f]; tmpC.co[i] = (qc.co[f] + v.c.co[i]) % 3; }
+          for (let i = 0; i < 12; i++) { const f = v.c.ep[i]; tmpC.ep[i] = qc.ep[f]; tmpC.eo[i] = (qc.eo[f] + v.c.eo[i]) & 1; }
+          const res = solveBounded(tmpC, fstData, maxLen, maxD1);
+          if (res !== null) {
+            item.bestMoves = mapBack([...res, ...q.moves], v.rot, v.inv);
+            item.bestLen = item.bestMoves.length;
+            improved = true;
+            kStart = k;
+            break;
+          }
         }
       }
     }
+    if (!improved) break;
   }
 }
 
