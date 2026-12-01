@@ -75,7 +75,8 @@ function solveFST(
   fstData: { rawToClass: Int32Array; twistConj: Int16Array; fst: Uint8Array },
   maxLength: number,
   nodes: number,
-  maxP2: number
+  maxP2: number,
+  deepD1 = false
 ): number[] | null {
   const { rawToClass, twistConj, fst } = fstData;
   const flip0 = COORD.flip.get(cube), twist0 = COORD.twist.get(cube), frtobr0 = COORD.FRtoBR.get(cube), slice0 = (frtobr0 / 24) | 0;
@@ -115,7 +116,7 @@ function solveFST(
     if (d2min > maxD2) return;
     const last = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
     p2Spent = 0; stopP2 = false;
-    const localCap = maxD2 >= 11 ? 150 : maxP2;
+    const localCap = maxD2 >= (deepD1 ? 9 : 11) ? 200 : maxP2;
     for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
       if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last, localCap)) {
         best = Array.from(path.subarray(0, d1 + d2));
@@ -198,14 +199,14 @@ for (const item of items) {
   }
 }
 
-// Pass 3: ultra-deep 6M nodes per view on up to 3 remaining hardest cubes (bestLen >= 18)
+// Pass 3: ultra-deep 8M nodes per view targeting deep d1 on up to 3 remaining hardest cubes (bestLen >= 18)
 let pass3Left = 3;
 for (const item of items) {
   if (item.bestLen < 18 || pass3Left <= 0) continue;
   pass3Left--;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 6_000_000, 8000);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 8_000_000, 10000, true);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
