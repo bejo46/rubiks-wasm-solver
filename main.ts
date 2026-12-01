@@ -280,12 +280,12 @@ for (const item of items) {
   }
 }
 
-// Stage 2: Deep 6-view M2P (1M nodes/view) on cubes with bestLen >= 18
+// Stage 2: Deep 6-view M2P (3M nodes/view) on cubes with bestLen >= 18
 for (const item of items) {
   if (item.bestLen < 18) continue;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 1_000_000, 3000);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 3_000_000, 7000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
@@ -293,7 +293,7 @@ for (const item of items) {
   }
 }
 
-// Stage 3: Conjugated NISS M2P (k=1..4, minD2=5) prioritized by (bestLen DESC, id ASC)
+// Stage 3: Conjugated NISS M2P (k=1..4) prioritized by (bestLen DESC, id ASC)
 const hard = items.filter((it) => it.bestLen >= 18).sort((a, b) => b.bestLen - a.bestLen || a.id.localeCompare(b.id));
 const tmpC = new Cube();
 for (const item of hard) {
@@ -303,7 +303,8 @@ for (const item of hard) {
     let improved = false;
     for (let k = kStart; k <= 4 && !improved; k++) {
       const maxLen = target - k;
-      const maxD1 = maxLen - (k <= 3 ? 5 : 6);
+      const d1Cap = k <= 2 ? 10 : k === 3 ? 9 : 7;
+      const maxD1 = Math.min(maxLen - (k <= 3 ? 5 : 6), d1Cap);
       if (maxD1 < 0) continue;
       for (const v of item.views) {
         if (improved) break;
