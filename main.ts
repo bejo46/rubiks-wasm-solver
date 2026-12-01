@@ -1,18 +1,15 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, FACES, moveName } from './cube.mjs';
-import { initTables, solve } from './twophase.mjs';
+import { COORD, initTables, NEXT1, T } from './twophase.mjs';
+import { buildFST } from './fst.mjs';
 
-// 120-deg rotation around URF-DBL: U->R->F->U, D->L->B->D
 const FACE_MAP = { U: 'R', R: 'F', F: 'U', D: 'L', L: 'B', B: 'D' };
 const INV_FACE_MAP = { R: 'U', F: 'R', U: 'F', L: 'D', B: 'L', D: 'B' };
 
 function buildRotPerm() {
   const pos = (face: string, idx: number): [number, number, number] => {
-    const r = (idx / 3) | 0;
-    const c = idx % 3;
-    const u = c - 1;
-    const v = 1 - r;
+    const r = (idx / 3) | 0, c = idx % 3, u = c - 1, v = 1 - r;
     if (face === 'U') return [u, 1, -v];
     if (face === 'D') return [u, -1, v];
     if (face === 'F') return [u, v, 1];
@@ -26,8 +23,7 @@ function buildRotPerm() {
   };
   const rev = new Map<string, number>();
   for (let fi = 0; fi < 6; fi++) {
-    const fc = FACES[fi];
-    const [nx, ny, nz] = norm[fc];
+    const fc = FACES[fi], [nx, ny, nz] = norm[fc];
     for (let i = 0; i < 9; i++) {
       const [x, y, z] = pos(fc, i);
       rev.set(`${x},${y},${z},${nx},${ny},${nz}`, fi * 9 + i);
@@ -35,35 +31,25 @@ function buildRotPerm() {
   }
   const perm = new Int32Array(54);
   for (let fi = 0; fi < 6; fi++) {
-    const fc = FACES[fi];
-    const [nx, ny, nz] = norm[fc];
+    const fc = FACES[fi], [nx, ny, nz] = norm[fc];
     for (let i = 0; i < 9; i++) {
       const [x, y, z] = pos(fc, i);
-      const targetIdx = rev.get(`${y},${z},${x},${ny},${nz},${nx}`)!;
-      perm[targetIdx] = fi * 9 + i;
+      perm[rev.get(`${y},${z},${x},${ny},${nz},${nx}`)!] = fi * 9 + i;
     }
   }
   return perm;
 }
 
 const ROT_PERM = buildRotPerm();
-
 function rotateFacelets(s: string): string {
   let out = '';
   for (let i = 0; i < 54; i++) out += FACE_MAP[s[ROT_PERM[i]]];
   return out;
 }
-
 function invertCube(c: Cube): Cube {
   const inv = new Cube();
-  for (let i = 0; i < 8; i++) {
-    inv.cp[c.cp[i]] = i;
-    inv.co[c.cp[i]] = (3 - c.co[i]) % 3;
-  }
-  for (let i = 0; i < 12; i++) {
-    inv.ep[c.ep[i]] = i;
-    inv.eo[c.ep[i]] = c.eo[i];
-  }
+  for (let i = 0; i < 8; i++) { inv.cp[c.cp[i]] = i; inv.co[c.cp[i]] = (3 - c.co[i]) % 3; }
+  for (let i = 0; i < 12; i++) { inv.ep[c.ep[i]] = i; inv.eo[c.ep[i]] = c.eo[i]; }
   return inv;
 }
 
@@ -78,60 +64,156 @@ function mapBack(moves: number[], rotCount: number, isInv: boolean): number[] {
   return out;
 }
 
-function solve6Views(cube: Cube): number[] {
-  const s0 = cube.toFacelets();
-  const s1 = rotateFacelets(s0);
-  const s2 = rotateFacelets(s1);
-  const c0 = cube;
-  const c1 = Cube.fromFacelets(s1)!;
-  const c2 = Cube.fromFacelets(s2)!;
+const IN_MOVES2 = new Uint8Array(18);
+for (const m of [0, 1, 2, 4, 7, 9, 10, 11, 13, 16]) IN_MOVES2[m] = 1;
+const PARITY_MOVE = [[1,0,1,1,0,1,1,0,1,1,0,1,1,0,1,1,0,1],[0,1,0,0,1,0,0,1,0,0,1,0,0,1,0,0,1,0]];
+const MOVES2 = [0, 1, 2, 4, 7, 9, 10, 11, 13, 16];
+const NEXT2 = Array.from({ length: 7 }, (_, last) => Int8Array.from(MOVES2.filter((m) => last === 6 || (((m / 3) | 0) !== last && ((m / 3) | 0) !== last - 3))));
 
-  const views: Array<{ c: Cube; rot: number; inv: boolean }> = [
-    { c: c0, rot: 0, inv: false },
-    { c: invertCube(c0), rot: 0, inv: true },
-    { c: c1, rot: 1, inv: false },
-    { c: invertCube(c1), rot: 1, inv: true },
-    { c: c2, rot: 2, inv: false },
-    { c: invertCube(c2), rot: 2, inv: true },
-  ];
+function solveFST(
+  cube: Cube,
+  fstData: { rawToClass: Int32Array; twistConj: Int16Array; fst: Uint8Array },
+  maxLength: number,
+  nodes: number,
+  maxP2: number
+): number[] | null {
+  const { rawToClass, twistConj, fst } = fstData;
+  const flip0 = COORD.flip.get(cube), twist0 = COORD.twist.get(cube), frtobr0 = COORD.FRtoBR.get(cube), slice0 = (frtobr0 / 24) | 0;
+  let parity0 = 0; for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (cube.cp[j] < cube.cp[i]) parity0 ^= 1;
+  const urftodlf0 = COORD.URFtoDLF.get(cube), urtoul0 = COORD.URtoUL.get(cube), ubtodf0 = COORD.UBtoDF.get(cube);
 
-  let bestMoves: number[] | null = null;
-  let bestLen = 22;
+  const path = new Int8Array(32);
+  let best: number[] | null = null, bestLen = maxLength + 1, spent = 0, p2Spent = 0, stop = false, stopP2 = false;
+  const { sliceURtoDFParity, sliceURFtoDLFParity, flip: flipT, twist: twistT, sliceMove, URFtoDLF, FRtoBR, URtoUL, UBtoDF, URtoDF, merge } = T;
 
-  // Quick pass across all 6 views to tighten upper bound fast
-  for (const v of views) {
-    if (bestLen <= 14) break;
-    const { moves } = solve(v.c, { maxLength: bestLen - 1, nodes: 120_000, first: false, maxPhase2Nodes: 1500 });
-    if (moves !== null && moves.length < bestLen) {
-      bestLen = moves.length;
-      bestMoves = mapBack(moves, v.rot, v.inv);
+  function phase2(depth: number, togo: number, urtodf: number, urftodlf: number, frtobr: number, parity: number, last: number, cap: number): boolean {
+    if (++p2Spent > cap) { stopP2 = true; return false; }
+    if (++spent > nodes) { stop = true; return false; }
+    const d2 = Math.max(sliceURtoDFParity[(24 * urtodf + frtobr) * 2 + parity], sliceURFtoDLFParity[(24 * urftodlf + frtobr) * 2 + parity]);
+    if (togo === 0) return d2 === 0;
+    if (d2 > togo) return false;
+    const next = NEXT2[last];
+    for (let k = 0; k < next.length; k++) {
+      const m = next[k]; path[depth] = m;
+      if (phase2(depth + 1, togo - 1, URtoDF[urtodf * 18 + m], URFtoDLF[urftodlf * 18 + m], FRtoBR[frtobr * 18 + m], PARITY_MOVE[parity][m], (m / 3) | 0, cap)) return true;
+      if (stop || stopP2) return false;
+    }
+    return false;
+  }
+
+  function startPhase2(d1: number) {
+    const maxD2 = bestLen - 1 - d1;
+    if (maxD2 < 0) return;
+    let urftodlf = urftodlf0, frtobr = frtobr0, parity = parity0;
+    for (let i = 0; i < d1; i++) { const m = path[i]; urftodlf = URFtoDLF[urftodlf * 18 + m]; frtobr = FRtoBR[frtobr * 18 + m]; parity = PARITY_MOVE[parity][m]; }
+    const d2a = sliceURFtoDLFParity[(24 * urftodlf + frtobr) * 2 + parity];
+    if (d2a > maxD2) return;
+    let urtoul = urtoul0, ubtodf = ubtodf0;
+    for (let i = 0; i < d1; i++) { const m = path[i]; urtoul = URtoUL[urtoul * 18 + m]; ubtodf = UBtoDF[ubtodf * 18 + m]; }
+    const urtodf = merge[urtoul * 336 + ubtodf];
+    const d2min = Math.max(d2a, sliceURtoDFParity[(24 * urtodf + frtobr) * 2 + parity]);
+    if (d2min > maxD2) return;
+    const last = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
+    p2Spent = 0; stopP2 = false;
+    const localCap = maxD2 >= 11 ? 150 : maxP2;
+    for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
+      if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last, localCap)) {
+        best = Array.from(path.subarray(0, d1 + d2));
+        bestLen = d1 + d2;
+        return;
+      }
+      if (stop || stopP2) return;
     }
   }
 
-  // Deep pass across all 6 views
-  for (const v of views) {
-    if (bestLen <= 14) break;
-    const { moves } = solve(v.c, { maxLength: bestLen - 1, nodes: 2_500_000, first: false, maxPhase2Nodes: 4000 });
-    if (moves !== null && moves.length < bestLen) {
-      bestLen = moves.length;
-      bestMoves = mapBack(moves, v.rot, v.inv);
+  function phase1(depth: number, togo: number, fl: number, tw: number, sl: number, last: number) {
+    if (++spent > nodes) { stop = true; return; }
+    const entry = rawToClass[fl * 495 + sl];
+    const d1 = fst[(entry >>> 4) * 2187 + twistConj[tw * 16 + (entry & 15)]];
+    if (togo === 0) {
+      if (d1 === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) startPhase2(depth);
+      return;
+    }
+    if (d1 > togo) return;
+    const next = NEXT1[last];
+    for (let k = 0; k < next.length; k++) {
+      const m = next[k]; path[depth] = m;
+      phase1(depth + 1, togo - 1, flipT[fl * 18 + m], twistT[tw * 18 + m], sliceMove[sl * 18 + m], (m / 3) | 0);
+      if (stop) return;
     }
   }
 
-  if (bestMoves === null) {
-    const { moves } = solve(c0, { maxLength: 22, first: true });
-    bestMoves = moves ?? [];
-  }
-  return bestMoves;
+  for (let d1 = 0; d1 < bestLen && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
+  return best;
 }
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 initTables();
-for (const id of readdirSync(I).sort()) {
-  const cube = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
-  if (cube === null) throw new Error(`${id}/cube.txt names no cube`);
-  const moves = solve6Views(cube);
-  mkdirSync(join(O, id), { recursive: true });
-  writeFileSync(join(O, id, 'solution.txt'), moves.map(moveName).join(' ') + '\n');
+const fstData = buildFST();
+
+const ids = readdirSync(I).sort();
+const items = ids.map((id) => {
+  const c0 = Cube.fromFacelets(readFileSync(join(I, id, 'cube.txt'), 'utf8').trim());
+  if (c0 === null) throw new Error(`${id}/cube.txt names no cube`);
+  const s0 = c0.toFacelets(), s1 = rotateFacelets(s0), s2 = rotateFacelets(s1);
+  const c1 = Cube.fromFacelets(s1)!, c2 = Cube.fromFacelets(s2)!;
+  return {
+    id,
+    views: [
+      { c: c0, rot: 0, inv: false },
+      { c: invertCube(c0), rot: 0, inv: true },
+      { c: c1, rot: 1, inv: false },
+      { c: invertCube(c1), rot: 1, inv: true },
+      { c: c2, rot: 2, inv: false },
+      { c: invertCube(c2), rot: 2, inv: true },
+    ],
+    bestMoves: [] as number[],
+    bestLen: 22,
+  };
+});
+
+// Pass 1: fast 500k nodes per view across all 10 cubes
+for (const item of items) {
+  for (const v of item.views) {
+    if (item.bestLen <= 14) break;
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 500_000, 2500);
+    if (m !== null && m.length < item.bestLen) {
+      item.bestLen = m.length;
+      item.bestMoves = mapBack(m, v.rot, v.inv);
+    }
+  }
+}
+
+// Pass 2: deep 4M nodes per view on cubes with bestLen >= 18
+for (const item of items) {
+  if (item.bestLen < 18) continue;
+  for (const v of item.views) {
+    if (item.bestLen <= 16) break;
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 4_000_000, 8000);
+    if (m !== null && m.length < item.bestLen) {
+      item.bestLen = m.length;
+      item.bestMoves = mapBack(m, v.rot, v.inv);
+    }
+  }
+}
+
+// Pass 3: ultra-deep 10M nodes per view on up to 3 remaining hardest cubes (bestLen >= 18)
+let pass3Left = 3;
+for (const item of items) {
+  if (item.bestLen < 18 || pass3Left <= 0) continue;
+  pass3Left--;
+  for (const v of item.views) {
+    if (item.bestLen <= 16) break;
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 10_000_000, 10000);
+    if (m !== null && m.length < item.bestLen) {
+      item.bestLen = m.length;
+      item.bestMoves = mapBack(m, v.rot, v.inv);
+    }
+  }
+}
+
+for (const item of items) {
+  mkdirSync(join(O, item.id), { recursive: true });
+  writeFileSync(join(O, item.id, 'solution.txt'), item.bestMoves.map(moveName).join(' ') + '\n');
 }
