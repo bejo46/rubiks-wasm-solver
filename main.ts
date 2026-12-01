@@ -185,12 +185,12 @@ for (const item of items) {
   }
 }
 
-// Pass 2: deep 4M nodes per view on cubes with bestLen >= 18
+// Pass 2: deep 3M nodes per view on cubes with bestLen >= 18
 for (const item of items) {
   if (item.bestLen < 18) continue;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 4_000_000, 8000);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 3_000_000, 6000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
@@ -198,14 +198,14 @@ for (const item of items) {
   }
 }
 
-// Pass 3: ultra-deep 10M nodes per view on up to 3 remaining hardest cubes (bestLen >= 18)
+// Pass 3: ultra-deep 6M nodes per view on up to 3 remaining hardest cubes (bestLen >= 18)
 let pass3Left = 3;
 for (const item of items) {
   if (item.bestLen < 18 || pass3Left <= 0) continue;
   pass3Left--;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 10_000_000, 10000);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 6_000_000, 8000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
