@@ -74,7 +74,7 @@ export function buildFST() {
     for (let m = 0; m < 18; m++) classMove[cls * 18 + m] = rawToClass[T.flip[fl * 18 + m] * 495 + T.sliceMove[sl * 18 + m]];
   }
 
-  const fst = new Uint8Array(numClasses * 2187).fill(9);
+  const fst = new Uint8Array(numClasses * 2187).fill(10);
   fst[0] = 0;
   let front = new Int32Array([0]);
   const buf = new Int32Array(8500000);
@@ -84,17 +84,31 @@ export function buildFST() {
       const idx = front[i], cls = (idx / 2187) | 0, tw = idx % 2187, clsB = cls * 18, twB = tw * 18;
       for (let m = 0; m < 18; m++) {
         const cm = classMove[clsB + m], nCls = cm >>> 4, nTw = twistConj[T.twist[twB + m] * 16 + (cm & 15)], nIdx = nCls * 2187 + nTw;
-        if (fst[nIdx] === 9) {
+        if (fst[nIdx] === 10) {
           fst[nIdx] = nd; buf[len++] = nIdx;
           const mask = classSelfSym[nCls];
           if (mask > 1) for (let ss = 1; ss < 16; ss++) if ((mask >>> ss) & 1) {
             const sIdx = nCls * 2187 + twistConj[nTw * 16 + ss];
-            if (fst[sIdx] === 9) { fst[sIdx] = nd; buf[len++] = sIdx; }
+            if (fst[sIdx] === 10) { fst[sIdx] = nd; buf[len++] = sIdx; }
           }
         }
       }
     }
     front = buf.slice(0, len);
+  }
+  for (let i = 0; i < front.length; i++) {
+    const idx = front[i], cls = (idx / 2187) | 0, tw = idx % 2187, clsB = cls * 18, twB = tw * 18;
+    for (let m = 0; m < 18; m++) {
+      const cm = classMove[clsB + m], nCls = cm >>> 4, nTw = twistConj[T.twist[twB + m] * 16 + (cm & 15)], nIdx = nCls * 2187 + nTw;
+      if (fst[nIdx] === 10) {
+        fst[nIdx] = 9;
+        const mask = classSelfSym[nCls];
+        if (mask > 1) for (let ss = 1; ss < 16; ss++) if ((mask >>> ss) & 1) {
+          const sIdx = nCls * 2187 + twistConj[nTw * 16 + ss];
+          if (fst[sIdx] === 10) fst[sIdx] = 9;
+        }
+      }
+    }
   }
   return { rawToClass, twistConj, fst };
 }
