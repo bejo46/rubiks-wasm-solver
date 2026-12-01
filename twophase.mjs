@@ -385,7 +385,7 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false, m
     const last = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
     p2Spent = 0;
     stopP2 = false;
-    const localCap = maxD2 >= 9 ? 150 : maxPhase2Nodes;
+    const localCap = maxD2 >= 10 ? 150 : maxPhase2Nodes;
     for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
       if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last, localCap)) {
         best = Array.from(path.subarray(0, d1 + d2));
