@@ -206,7 +206,7 @@ for (const item of items) {
   pass3Left--;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 8_000_000, 10000, true);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 8_000_000, 10000, false);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
