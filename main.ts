@@ -101,7 +101,7 @@ function solve6Views(cube: Cube): number[] {
   // Quick pass across all 6 views to tighten upper bound fast
   for (const v of views) {
     if (bestLen <= 14) break;
-    const { moves } = solve(v.c, { maxLength: bestLen - 1, nodes: 80_000, first: false });
+    const { moves } = solve(v.c, { maxLength: bestLen - 1, nodes: 120_000, first: false, maxPhase2Nodes: 1500 });
     if (moves !== null && moves.length < bestLen) {
       bestLen = moves.length;
       bestMoves = mapBack(moves, v.rot, v.inv);
@@ -111,7 +111,7 @@ function solve6Views(cube: Cube): number[] {
   // Deep pass across all 6 views
   for (const v of views) {
     if (bestLen <= 14) break;
-    const { moves } = solve(v.c, { maxLength: bestLen - 1, nodes: 1_200_000, first: false });
+    const { moves } = solve(v.c, { maxLength: bestLen - 1, nodes: 2_500_000, first: false, maxPhase2Nodes: 4000 });
     if (moves !== null && moves.length < bestLen) {
       bestLen = moves.length;
       bestMoves = mapBack(moves, v.rot, v.inv);

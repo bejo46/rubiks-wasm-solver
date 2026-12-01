@@ -118,7 +118,7 @@ function permutationIndex(corners, start, end, fromEnd = false) {
   };
 }
 
-const COORD = {
+export const COORD = {
   twist: {
     set(cube, twist) {
       let parity = 0;
@@ -192,14 +192,14 @@ const IN_MOVES2 = new Uint8Array(18);
 for (const m of MOVES2) IN_MOVES2[m] = 1;
 
 /** The moves allowed after a move of face f (no face twice running, opposite faces only in the order U D, R L, F B). */
-const NEXT1 = Array.from({ length: 7 }, (_, last) => {
+export const NEXT1 = Array.from({ length: 7 }, (_, last) => {
   const out = [];
   for (let face = 0; face < 6; face++) if (last === 6 || (face !== last && face !== last - 3)) for (let p = 0; p < 3; p++) out.push(face * 3 + p);
   return Int8Array.from(out);
 });
 const NEXT2 = Array.from({ length: 7 }, (_, last) => Int8Array.from(MOVES2.filter((m) => last === 6 || (((m / 3) | 0) !== last && ((m / 3) | 0) !== last - 3))));
 
-const T = {};
+export const T = {};
 
 function moveTable(corners, coord, size) {
   const table = new Int32Array(size * 18);
@@ -332,8 +332,8 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false, m
   const sliceURFtoDLFParity = T.sliceURFtoDLFParity;
   const sliceMove = T.sliceMove;
 
-  function phase2(depth, togo, urtodf, urftodlf, frtobr, parity, last) {
-    if (++p2Spent > maxPhase2Nodes) {
+  function phase2(depth, togo, urtodf, urftodlf, frtobr, parity, last, cap) {
+    if (++p2Spent > cap) {
       stopP2 = true;
       return false;
     }
@@ -351,37 +351,43 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false, m
     for (let k = 0; k < next.length; k++) {
       const m = next[k];
       path[depth] = m;
-      if (phase2(depth + 1, togo - 1, T.URtoDF[urtodf * 18 + m], T.URFtoDLF[urftodlf * 18 + m], T.FRtoBR[frtobr * 18 + m], PARITY_MOVE[parity][m], (m / 3) | 0)) return true;
+      if (phase2(depth + 1, togo - 1, T.URtoDF[urtodf * 18 + m], T.URFtoDLF[urftodlf * 18 + m], T.FRtoBR[frtobr * 18 + m], PARITY_MOVE[parity][m], (m / 3) | 0, cap)) return true;
       if (stop || stopP2) return false;
     }
     return false;
   }
 
   function startPhase2(d1) {
+    const maxD2 = bestLen - 1 - d1;
+    if (maxD2 < 0) return;
     let urftodlf = urftodlf0;
     let frtobr = frtobr0;
     let parity = parity0;
-    let urtoul = urtoul0;
-    let ubtodf = ubtodf0;
     for (let i = 0; i < d1; i++) {
       const m = path[i];
       urftodlf = T.URFtoDLF[urftodlf * 18 + m];
       frtobr = T.FRtoBR[frtobr * 18 + m];
       parity = PARITY_MOVE[parity][m];
+    }
+    const d2a = sliceURFtoDLFParity[(N_SLICE2 * urftodlf + frtobr) * 2 + parity];
+    if (d2a > maxD2) return;
+    let urtoul = urtoul0;
+    let ubtodf = ubtodf0;
+    for (let i = 0; i < d1; i++) {
+      const m = path[i];
       urtoul = T.URtoUL[urtoul * 18 + m];
       ubtodf = T.UBtoDF[ubtodf * 18 + m];
     }
     const urtodf = T.merge[urtoul * 336 + ubtodf];
-    const d2min = Math.max(
-      sliceURtoDFParity[(N_SLICE2 * urtodf + frtobr) * 2 + parity],
-      sliceURFtoDLFParity[(N_SLICE2 * urftodlf + frtobr) * 2 + parity]
-    );
-    if (d1 + d2min >= bestLen) return;
+    const d2b = sliceURtoDFParity[(N_SLICE2 * urtodf + frtobr) * 2 + parity];
+    const d2min = Math.max(d2a, d2b);
+    if (d2min > maxD2) return;
     const last = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
     p2Spent = 0;
     stopP2 = false;
+    const localCap = maxD2 >= 9 ? 150 : maxPhase2Nodes;
     for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
-      if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last)) {
+      if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last, localCap)) {
         best = Array.from(path.subarray(0, d1 + d2));
         bestLen = d1 + d2;
         if (first) stop = true;
