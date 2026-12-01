@@ -303,7 +303,7 @@ for (const item of hard) {
     let improved = false;
     for (let k = kStart; k <= 4 && !improved; k++) {
       const maxLen = target - k;
-      const maxD1 = maxLen - 5;
+      const maxD1 = maxLen - (k <= 3 ? 5 : 6);
       if (maxD1 < 0) continue;
       for (const v of item.views) {
         if (improved) break;
