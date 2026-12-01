@@ -92,7 +92,7 @@ const items = ids.map((id) => {
 for (const item of items) {
   for (const v of item.views) {
     if (item.bestLen <= 14) break;
-    const m = wasm.solveM2P(v.c, item.bestLen - 1, 400_000, 2500);
+    const m = wasm.solveM2P(v.c, item.bestLen - 1, 500_000, 5000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
@@ -105,7 +105,7 @@ for (const item of items) {
   if (item.bestLen < 18) continue;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = wasm.solveM2P(v.c, item.bestLen - 1, 2_200_000, 6000);
+    const m = wasm.solveM2P(v.c, item.bestLen - 1, 4_000_000, 20000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
