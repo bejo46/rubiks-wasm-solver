@@ -147,10 +147,105 @@ function solveFST(
   return best;
 }
 
+function solveBounded(
+  cube: Cube,
+  fstData: { rawToClass: Int32Array; twistConj: Int16Array; fst: Uint8Array },
+  maxLen: number,
+  maxD1: number
+): number[] | null {
+  const { rawToClass, twistConj, fst } = fstData;
+  const fl0 = COORD.flip.get(cube), tw0 = COORD.twist.get(cube), fr0 = COORD.FRtoBR.get(cube), sl0 = (fr0 / 24) | 0;
+  const e0 = rawToClass[fl0 * 495 + sl0];
+  const h0 = fst[(e0 >>> 4) * 2187 + twistConj[tw0 * 16 + (e0 & 15)]];
+  if (h0 > maxD1) return null;
+
+  let p0 = 0; for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if (cube.cp[j] < cube.cp[i]) p0 ^= 1;
+  const ud0 = COORD.URFtoDLF.get(cube), ul0 = COORD.URtoUL.get(cube), df0 = COORD.UBtoDF.get(cube);
+  const path = new Int8Array(32);
+  let best: number[] | null = null;
+  const { sliceURtoDFParity, sliceURFtoDLFParity, flip: flipT, twist: twistT, sliceMove, URFtoDLF, FRtoBR, URtoUL, UBtoDF, URtoDF, merge } = T;
+
+  function p2(d: number, togo: number, ut: number, ud: number, fr: number, pa: number, la: number): boolean {
+    const d2 = Math.max(sliceURtoDFParity[(24 * ut + fr) * 2 + pa], sliceURFtoDLFParity[(24 * ud + fr) * 2 + pa]);
+    if (togo === 0) return d2 === 0;
+    if (d2 > togo) return false;
+    const next = NEXT2[la];
+    for (let k = 0; k < next.length; k++) {
+      const m = next[k]; path[d] = m;
+      if (p2(d + 1, togo - 1, URtoDF[ut * 18 + m], URFtoDLF[ud * 18 + m], FRtoBR[fr * 18 + m], PARITY_MOVE[pa][m], (m / 3) | 0)) return true;
+    }
+    return false;
+  }
+
+  function sp2(d1: number): boolean {
+    const maxD2 = maxLen - d1;
+    if (maxD2 < 0) return false;
+    let ud = ud0, fr = fr0, pa = p0;
+    for (let i = 0; i < d1; i++) { const m = path[i]; ud = URFtoDLF[ud * 18 + m]; fr = FRtoBR[fr * 18 + m]; pa = PARITY_MOVE[pa][m]; }
+    const d2a = sliceURFtoDLFParity[(24 * ud + fr) * 2 + pa];
+    if (d2a > maxD2) return false;
+    let ul = ul0, df = df0;
+    for (let i = 0; i < d1; i++) { const m = path[i]; ul = URtoUL[ul * 18 + m]; df = UBtoDF[df * 18 + m]; }
+    const ut = merge[ul * 336 + df];
+    const d2m = Math.max(d2a, sliceURtoDFParity[(24 * ut + fr) * 2 + pa]);
+    if (d2m > maxD2) return false;
+    const la = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
+    for (let d2 = d2m; d2 <= maxD2; d2++) {
+      if (p2(d1, d2, ut, ud, fr, pa, la)) {
+        best = Array.from(path.subarray(0, d1 + d2));
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function p1(d: number, togo: number, fl: number, tw: number, sl: number, la: number): boolean {
+    const e = rawToClass[fl * 495 + sl];
+    const d1 = fst[(e >>> 4) * 2187 + twistConj[tw * 16 + (e & 15)]];
+    if (togo === 0) {
+      if (d1 === 0 && (d === 0 || !IN_MOVES2[path[d - 1]])) return sp2(d);
+      return false;
+    }
+    if (d1 > togo) return false;
+    const next = NEXT1[la];
+    for (let k = 0; k < next.length; k++) {
+      const m = next[k]; path[d] = m;
+      if (p1(d + 1, togo - 1, flipT[fl * 18 + m], twistT[tw * 18 + m], sliceMove[sl * 18 + m], (m / 3) | 0)) return true;
+    }
+    return false;
+  }
+
+  for (let d1 = h0; d1 <= maxD1; d1++) {
+    if (p1(0, d1, fl0, tw0, sl0, 6)) return best;
+  }
+  return null;
+}
+
+const Q_NON_G1 = [3, 5, 6, 8, 12, 14, 15, 17];
+function buildQs(k: number) {
+  const out: Array<{ cube: Cube; moves: number[] }> = [];
+  const qPath = new Int8Array(k);
+  function rec(d: number, qCube: Cube, last: number) {
+    if (d === k) {
+      out.push({ cube: qCube.clone(), moves: Array.from(qPath) });
+      return;
+    }
+    const moves = d === 0 ? Q_NON_G1 : NEXT1[last];
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      qPath[d] = m;
+      rec(d + 1, qCube.clone().turn(m), (m / 3) | 0);
+    }
+  }
+  rec(0, new Cube(), 6);
+  return out;
+}
+
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 initTables();
 const fstData = buildFST();
+const Qs = [null, buildQs(1), buildQs(2), buildQs(3), buildQs(4)];
 
 const ids = readdirSync(I).sort();
 const items = ids.map((id) => {
@@ -173,7 +268,7 @@ const items = ids.map((id) => {
   };
 });
 
-// Pass 1: fast 500k nodes per view across all 10 cubes
+// Stage 1: Fast 6-view M2P (500k nodes/view)
 for (const item of items) {
   for (const v of item.views) {
     if (item.bestLen <= 14) break;
@@ -185,12 +280,12 @@ for (const item of items) {
   }
 }
 
-// Pass 2: deep 3M nodes per view on cubes with bestLen >= 18
+// Stage 2: Deep 6-view M2P (3M nodes/view) on cubes with bestLen >= 18
 for (const item of items) {
   if (item.bestLen < 18) continue;
   for (const v of item.views) {
     if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 3_000_000, 6000);
+    const m = solveFST(v.c, fstData, item.bestLen - 1, 3_000_000, 7000);
     if (m !== null && m.length < item.bestLen) {
       item.bestLen = m.length;
       item.bestMoves = mapBack(m, v.rot, v.inv);
@@ -198,17 +293,30 @@ for (const item of items) {
   }
 }
 
-// Pass 3: ultra-deep 6M nodes per view on up to 3 remaining hardest cubes (bestLen >= 18)
-let pass3Left = 3;
-for (const item of items) {
-  if (item.bestLen < 18 || pass3Left <= 0) continue;
-  pass3Left--;
-  for (const v of item.views) {
-    if (item.bestLen <= 16) break;
-    const m = solveFST(v.c, fstData, item.bestLen - 1, 6_000_000, 8000);
-    if (m !== null && m.length < item.bestLen) {
-      item.bestLen = m.length;
-      item.bestMoves = mapBack(m, v.rot, v.inv);
+// Stage 3: Conjugated NISS M2P (k=1..4, minD2=5) prioritized by (bestLen DESC, id ASC)
+const hard = items.filter((it) => it.bestLen >= 18).sort((a, b) => b.bestLen - a.bestLen || a.id.localeCompare(b.id));
+const tmpC = new Cube();
+for (const item of hard) {
+  const target = item.bestLen - 1;
+  let improved = false;
+  for (let k = 1; k <= 4 && !improved; k++) {
+    const maxLen = target - k;
+    const maxD1 = maxLen - 5;
+    if (maxD1 < 0) continue;
+    for (const v of item.views) {
+      if (improved) break;
+      for (const q of Qs[k]!) {
+        const qc = q.cube;
+        for (let i = 0; i < 8; i++) { const f = v.c.cp[i]; tmpC.cp[i] = qc.cp[f]; tmpC.co[i] = (qc.co[f] + v.c.co[i]) % 3; }
+        for (let i = 0; i < 12; i++) { const f = v.c.ep[i]; tmpC.ep[i] = qc.ep[f]; tmpC.eo[i] = (qc.eo[f] + v.c.eo[i]) & 1; }
+        const res = solveBounded(tmpC, fstData, maxLen, maxD1);
+        if (res !== null) {
+          item.bestMoves = mapBack([...res, ...q.moves], v.rot, v.inv);
+          item.bestLen = item.bestMoves.length;
+          improved = true;
+          break;
+        }
+      }
     }
   }
 }
